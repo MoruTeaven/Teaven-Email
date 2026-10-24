@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { authMiddleware, getAuth } from '../auth';
 import { getDB } from '../db';
 import { renderTemplate, renderSubject, validateVariables } from '../template_engine';
-import { sendWithRetry, selectAccount } from '../mailer';
+import { selectAccount } from '../mailer';
 import { processQueue } from '../queue_processor';
 import { uuidv7 } from '../uuid';
 import { isMaintenanceMode, getSetting, getIntSetting } from '../settings';
@@ -131,10 +131,6 @@ mailRouter.post('/send-template', authMiddleware(['SEND_MAIL']), async (c) => {
   const limitResp = await reserveDailyQuota(c.env, auth.userId);
   if (limitResp) return limitResp;
 
-  // 查找发件账号
-  let fromEmail = selected?.email || 'noreply@teaven.email';
-  let fromName: string | null = selected?.display_name || null;
-
   // 创建邮件日志
   const mailLogId = uuidv7();
   const requestParams = JSON.stringify({ template: body.template, to: body.to, category: body.category, version: body.version, variables: body.variables });
@@ -245,9 +241,6 @@ mailRouter.post('/send', authMiddleware(['SEND_MAIL']), async (c) => {
 
   const limitResp = await reserveDailyQuota(c.env, auth.userId);
   if (limitResp) return limitResp;
-
-  let fromEmail = selected?.email || 'noreply@teaven.email';
-  let fromName: string | null = selected?.display_name || null;
 
   const mailLogId = uuidv7();
   const requestParams = JSON.stringify({ to: body.to, subject: body.subject, category: body.category, html: body.html ? '***' : undefined, text: body.text ? '***' : undefined });

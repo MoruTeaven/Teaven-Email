@@ -89,10 +89,6 @@ function stringToBytes(str: string): Uint8Array {
   return new TextEncoder().encode(str);
 }
 
-function bytesToString(bytes: Uint8Array): string {
-  return new TextDecoder().decode(bytes);
-}
-
 async function hmacSign(data: string, secret: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     'raw', stringToBytes(secret),
