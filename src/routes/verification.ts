@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 import { authMiddleware, getAuth } from '../auth';
 import { getDB } from '../db';
 import { renderTemplate, renderSubject, validateVariables } from '../template_engine';
-import { sendWithRetry, selectAccount } from '../mailer';
+import { selectAccount } from '../mailer';
 import { processQueue } from '../queue_processor';
 import { uuidv7 } from '../uuid';
 import { isMaintenanceMode, getSetting, getIntSetting } from '../settings';
@@ -202,7 +202,6 @@ const MAX_ATTEMPTS_PER_CODE = 5;        // 单条验证码最多尝试次数
 const RATE_LIMIT_WINDOW = 300;          // 限流窗口 5 分钟（秒）
 const MAX_EMAIL_SCENE_ATTEMPTS = 10;    // 单用户+邮箱+场景窗口内最多尝试
 const MAX_SEND_PER_EMAIL_SCENE = 3;     // 单用户+邮箱+场景 5 分钟内最多发 3 次
-const MIN_RESEND_INTERVAL = 60;         // 同一用户+邮箱+场景最小重发间隔（秒）
 
 // POST /v1/verification/verify — 验证用户输入的验证码
 // 防暴力破解保护（不限制 IP，适配后端调用场景）：

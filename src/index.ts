@@ -16,7 +16,7 @@ import { superAdminMiddleware } from './auth';
 import { assertRuntimeSecrets, describeSecretError } from './secrets';
 import { getDashboardHTML } from './dashboard_html';
 import { getAdminHTML } from './admin_html';
-import { isValidEmail, escapeHtml, htmlToText, toLocalISOString } from './utils';
+import { toLocalISOString } from './utils';
 
 const app = new Hono<{ Bindings: Env }>();
 

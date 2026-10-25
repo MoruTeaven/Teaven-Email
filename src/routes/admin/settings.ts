@@ -2,7 +2,6 @@ import { Hono } from 'hono';
 import { WRITABLE_KEYS, SETTING_DEFAULTS } from '../../settings';
 import { getAuth, superAdminMiddleware } from '../../auth';
 import { isValidEmail } from '../../utils';
-import { invalidateAdminCache } from './common';
 
 const router = new Hono<{ Bindings: Env }>();
 
