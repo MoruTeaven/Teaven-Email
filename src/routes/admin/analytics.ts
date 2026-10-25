@@ -396,7 +396,11 @@ router.get('/logs', superAdminMiddleware(), async (c) => {
 
   const [rows, countRow] = await Promise.all([
     c.env.DB.prepare(
-      `SELECT ml.*, u.name as user_name, u.email as user_email,
+      // [H-2] 管理端只回聚合/必要字段：显式列出列，不投影 request_params（存量可能含变量明文）。
+      `SELECT ml.id, ml.user_id, ml.api_key_id, ml.template_id, ml.provider_id, ml.account_id,
+        ml.category, ml.to_email, ml.subject, ml.status, ml.provider_response,
+        ml.error_message, ml.retry_count, ml.created_at,
+        u.name as user_name, u.email as user_email,
         ak.name as api_key_name, ak.api_key_prefix,
         p.name as provider_name, p.type as provider_type,
         a.name as account_name, a.email as account_email,
@@ -424,7 +428,11 @@ router.get('/logs', superAdminMiddleware(), async (c) => {
 router.get('/logs/:id', superAdminMiddleware(), async (c) => {
   const id = c.req.param('id')!;
   const row = await c.env.DB.prepare(
-    `SELECT ml.*, u.name as user_name, u.email as user_email,
+    // [H-2] 同上：不投影 request_params，避免管理端把原始请求参数吐给前端。
+    `SELECT ml.id, ml.user_id, ml.api_key_id, ml.template_id, ml.provider_id, ml.account_id,
+      ml.category, ml.to_email, ml.subject, ml.status, ml.provider_response,
+      ml.error_message, ml.retry_count, ml.created_at,
+      u.name as user_name, u.email as user_email,
       ak.name as api_key_name, ak.api_key_prefix,
       p.name as provider_name, p.type as provider_type,
       a.name as account_name, a.email as account_email,

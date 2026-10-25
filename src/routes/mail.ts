@@ -133,7 +133,10 @@ mailRouter.post('/send-template', authMiddleware(['SEND_MAIL']), async (c) => {
 
   // 创建邮件日志
   const mailLogId = uuidv7();
-  const requestParams = JSON.stringify({ template: body.template, to: body.to, category: body.category, version: body.version, variables: body.variables });
+  // [H-2] request_params 只落白名单元数据：变量值可能含验证码/PII（VERIFY 模板），只记键名；
+  // to/subject 已有独立列，不再重复落库。键名截断防止超长键撑大日志表。
+  const variableKeys = Object.keys(body.variables || {}).slice(0, 50).map(k => k.slice(0, 64));
+  const requestParams = JSON.stringify({ template: body.template, category: body.category ?? null, version: body.version ?? null, variable_keys: variableKeys });
   const mailLog: Omit<MailLog, 'created_at'> = {
     id: mailLogId,
     user_id: auth.userId,
@@ -243,7 +246,8 @@ mailRouter.post('/send', authMiddleware(['SEND_MAIL']), async (c) => {
   if (limitResp) return limitResp;
 
   const mailLogId = uuidv7();
-  const requestParams = JSON.stringify({ to: body.to, subject: body.subject, category: body.category, html: body.html ? '***' : undefined, text: body.text ? '***' : undefined });
+  // [H-2] 正文/主题不进 request_params：html、text 只记有无（to/subject 已有独立列）
+  const requestParams = JSON.stringify({ category: body.category ?? null, has_html: !!body.html, has_text: !!body.text });
   const mailLog: Omit<MailLog, 'created_at'> = {
     id: mailLogId,
     user_id: auth.userId,
@@ -296,6 +300,12 @@ mailRouter.post('/send', authMiddleware(['SEND_MAIL']), async (c) => {
   });
 });
 
+// [H-2] 用户侧日志投影：request_params 只用于排障，且历史行可能残留变量明文，一律不回给调用方。
+function toPublicMailLog(log: MailLog): Omit<MailLog, 'request_params'> {
+  const { request_params: _omit, ...rest } = log;
+  return rest;
+}
+
 // GET /v1/mail/logs - 获取发送日志
 mailRouter.get('/logs', authMiddleware(['READ_LOG']), async (c) => {
   const auth = getAuth(c);
@@ -307,7 +317,7 @@ mailRouter.get('/logs', authMiddleware(['READ_LOG']), async (c) => {
   const logs = await db.getMailLogs(auth.userId, limit, offset);
   logs.forEach(l => { l.created_at = convertDBTimestamp(l.created_at) as string; });
 
-  return c.json({ success: true, data: logs });
+  return c.json({ success: true, data: logs.map(toPublicMailLog) });
 });
 
 // GET /v1/mail/logs/:id - 获取单条日志
@@ -325,7 +335,7 @@ mailRouter.get('/logs/:id', authMiddleware(['READ_LOG']), async (c) => {
 
   log.created_at = convertDBTimestamp(log.created_at) as string;
 
-  return c.json({ success: true, data: log });
+  return c.json({ success: true, data: toPublicMailLog(log) });
 });
 
 // GET /v1/mail/stats - 获取发送统计

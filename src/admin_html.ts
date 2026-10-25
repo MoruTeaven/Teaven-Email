@@ -1166,7 +1166,7 @@ a.nav-item{text-decoration:none}
           logDetailItem('重试次数', String(l.retry_count || 0)) +
         '</div>' +
         '<div class="form-group"><label class="form-label">主题</label><div class="code-block">' + esc(l.subject || '-') + '</div></div>' +
-        (l.request_params ? '<div class="form-group"><label class="form-label">传入参数</label><div class="code-block" style="font-size:.75rem;line-height:1.5;max-height:200px;overflow-y:auto;white-space:pre-wrap">' + esc(JSON.stringify(JSON.parse(l.request_params), null, 2)) + '</div></div>' : '') +
+        // [H-2] 不再展示 request_params 原始 JSON：管理端只回白名单元数据，且历史行可能残留变量明文。
         (l.error_message ? '<div class="form-group"><label class="form-label">错误信息</label><div class="code-block" style="color: var(--danger);">' + esc(l.error_message) + '</div></div>' : '') +
         (l.provider_response ? '<div class="form-group"><label class="form-label">Provider 响应</label><div class="code-block">' + esc(l.provider_response) + '</div></div>' : '') +
         '<div class="modal-footer"><button class="btn btn-primary" onclick="this.closest(&#39;.modal-overlay&#39;).remove()">关闭</button></div>' +
