@@ -17,7 +17,10 @@ export interface ApiKey {
   name: string;
   api_key_hash: string;
   api_key_prefix: string;
-  api_key_encrypted: string | null;  // AES-256-GCM 加密的原始 Key（base64），NULL = 旧 Key 无加密值
+  // [H-1] 已废弃：API Key 只存 SHA-256 摘要，此列恒为 NULL
+  // （migration 013 清空存量密文，并用触发器拒绝任何非 NULL 写入）。
+  // 字段保留仅为兼容旧库结构与历史代码的读取路径，新代码不得读写。
+  api_key_encrypted?: string | null;
   permissions: Permission[];
   enabled: number;
   auto_created: number;       // 1 = 登录自动创建, 0 = 手动创建

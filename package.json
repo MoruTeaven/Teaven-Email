@@ -7,6 +7,7 @@
     "build": "wrangler deploy --dry-run src/index.ts",
     "db:migrate": "wrangler d1 migrations apply teaven-email-db --remote",
     "typecheck": "tsc --noEmit",
+    "validate:h1": "node validate-h1-api-key-hash-only.mjs",
     "dev": "wrangler dev"
   },
   "dependencies": {

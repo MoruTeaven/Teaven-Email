@@ -67,7 +67,7 @@ Worker 的入口文件，负责：
 1. 调用 `generateApiKey()` → 生成 64 位随机 hex 字符串，前缀 `sk_`
 2. 对原始 key 做 SHA-256 哈希 → `hashApiKey()`
 3. 将 hash、prefix（`sk_xxxx` 前 12 字符）存入 `api_keys` 表
-4. 手动 Key 仅创建时返回原始值；加密存储的 Key 可在验证密码后重新查看
+4. 手动 Key 仅在创建时返回原始值一次（服务端只留哈希）；需要再拿到可用 Key 时走 `POST /v1/api-keys/:id/rotate` 重新签发，旧 Key 立即失效
 5. 账号密码登录创建 `auto_created=1` 的短期 Key，并通过 HttpOnly Cookie 供后台页面使用
 
 **验证流程**：

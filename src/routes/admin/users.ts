@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
-import { superAdminMiddleware, generateApiKey, generateImpersonationToken, encryptApiKey, getImpersonationSecret, hashPassword } from '../../auth';
-import { getJwtSecret } from '../../secrets';
+import { superAdminMiddleware, generateApiKey, generateImpersonationToken, getImpersonationSecret, hashPassword } from '../../auth';
 import { getDB } from '../../db';
 import { uuidv7 } from '../../uuid';
 import { isValidEmail, convertDBTimestamp } from '../../utils';
@@ -115,8 +114,6 @@ router.post('/tenants', superAdminMiddleware(), async (c) => {
   const allPermissions: Permission[] = ['SEND_MAIL', 'MANAGE_TEMPLATE', 'READ_LOG', 'MANAGE_PROVIDER', 'VERIFY_CODE'];
   const { raw, hash, prefix } = await generateApiKey();
   const apiKeyId = uuidv7();
-  // [H-3] 缺失即抛错，不回退空串
-  const secret = getJwtSecret(c.env);
 
   await db.createApiKey({
     id: apiKeyId,
@@ -124,8 +121,7 @@ router.post('/tenants', superAdminMiddleware(), async (c) => {
     name: 'Default Key',
     api_key_hash: hash,
     api_key_prefix: prefix,
-    // [H-3] 不再静默写成 NULL：要么加密入库，要么请求失败
-    api_key_encrypted: await encryptApiKey(raw, secret),
+    // [H-1] 只存 SHA-256 摘要；明文仅在本次响应里返回一次
     permissions: allPermissions,
     enabled: 1,
     auto_created: 0,
