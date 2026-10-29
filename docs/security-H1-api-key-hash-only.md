@@ -40,16 +40,22 @@
 | ③ 若保留可逆方案：密钥分离、按用户派生、二次验证 + 审计 | 可逆方案**只保留给 Provider 凭据**（SMTP 密码必须能取回才能连上游，无替代）。API Key 路径上的 `JWT_SECRET` 依赖已全部删除。重新签发强制输入登录密码（二次确认），按用户 5 次失败限流（KV，15 分钟窗口），并写结构化审计日志（`event: api_key.audit`，不含任何密钥材料） |
 | ④ IV/nonce、GCM tag、constant-time | 可逆加密仍用 12 字节随机 IV（每次加密新生成，无复用）、GCM tag 由 WebCrypto 校验（解密失败抛错）。API Key 认证是"按 SHA-256 等值查索引"，不做字符串比较，无比较时序面。旧 SHA-256 密码兼容路径的 `===` 已改为累计异或常量时间比较 |
 
-## 四、数据库变更（migration 013）
+## 四、数据库变更（migration 013 + 014）
 
-`migrations/013_api_key_hash_only.sql`：
+`migrations/013_api_key_hash_only.sql`（关键处置，单独成文件）：
 
 1. `UPDATE api_keys SET api_key_encrypted = NULL` —— 清空存量密文，**故意不回填**
    （明文从来不需要长期保存；需要时让用户重新签发）。
-2. 两个触发器把"只存哈希"变成数据库级不变量：
+
+`migrations/014_api_key_hash_only_guards.sql`（数据库级不变量）：
+
+2. 两个触发器把"只存哈希"变成硬约束：
    `trg_api_keys_hash_only_insert` / `trg_api_keys_hash_only_update`，
    任何写回非 NULL 密文的路径都会 `RAISE(ABORT)`。
 3. 列本身保留（D1/SQLite 删列代价高且无收益），语义变为"恒为 NULL"。
+
+> 拆成两个文件是有意的：触发器若在个别 D1 版本上不被接受，不会连带阻塞"删除可逆密文"
+> 这一步。两个文件都可重复执行（`UPDATE ... WHERE IS NOT NULL` + `CREATE TRIGGER IF NOT EXISTS`）。
 
 首次部署走 `ensureTables()` 的路径也建了同样的触发器，避免绕过 migrations 时少一层守护。
 

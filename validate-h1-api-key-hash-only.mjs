@@ -1,7 +1,7 @@
-// [H-1] 自检：API Key 只存哈希（migration 013 清空密文 + 触发器守护）+ 源码不再走可逆加密
+// [H-1] 自检：API Key 只存哈希（migration 013 清空密文 + 014 触发器守护）+ 源码不再走可逆加密
 // 运行：node validate-h1-api-key-hash-only.mjs   （Node 22+，用内置 node:sqlite，不连真实数据库）
-// 覆盖：①013 清空 006 写入的存量密文；②触发器拒绝 INSERT/UPDATE 写回非 NULL 密文（只存哈希的写入不受影响）；
-//       ③创建路径（api_keys / setup / admin users / db）不再出现 encryptApiKey；
+// 覆盖：①013 清空 006 写入的存量密文、014 启用触发器；②触发器拒绝 INSERT/UPDATE 写回非 NULL 密文
+//       （只存哈希的写入不受影响）；③创建路径（api_keys / setup / admin users / db）不再出现 encryptApiKey；
 //       ④reveal 不再是"解密并回传"，且 rotate 端点存在；⑤前端不再调用 reveal、改用 rotate。
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
@@ -25,8 +25,9 @@ db.prepare(
   "VALUES ('k1','u1','legacy','hash1','sk_legacy','AES256GCM-CIPHERTEXT')"
 ).run();
 
-// ① 迁移 013：存量密文必须被清空（且不回填）
+// ① 迁移 013：存量密文必须被清空（且不回填）；014：启用触发器守护
 db.exec(mig('013_api_key_hash_only.sql'));
+db.exec(mig('014_api_key_hash_only_guards.sql'));
 assert.equal(
   db.prepare('SELECT api_key_encrypted FROM api_keys WHERE id = ?').get('k1').api_key_encrypted,
   null,
@@ -105,6 +106,6 @@ assert.ok(
 );
 
 console.log('[ok] H-1 自检通过：');
-console.log('  · migration 013 清空存量密文，触发器拒绝任何非 NULL 密文写入');
+console.log('  · migration 013 清空存量密文、014 触发器拒绝任何非 NULL 密文写入');
 console.log('  · 创建路径（api_keys / setup / admin users / db）不再加密落库');
 console.log('  · reveal 已移除（410），重新签发 /rotate 就位；前端不再调用 reveal');
