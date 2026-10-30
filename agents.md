@@ -16,8 +16,8 @@
 
 ## 密钥取值（fail-fast，硬性规范）
 
-- `JWT_SECRET`（加密：API Key、服务商凭据）与 `IMPERSONATION_SECRET`（签名：模拟登录令牌）是**两把独立密钥**，各自 ≥32 字节随机值，禁止相等或互为前缀，禁止任何内置默认值。
-- 所有取值必须经过 `src/secrets.ts`：`getJwtSecret(env)` / `getImpersonationSecret(env)` / `requireSecret(name, value)`；缺失或过弱会抛 `SecretConfigError`（消息不含密钥内容）。**严禁**再写 `env.JWT_SECRET || ''`、`secret ? await encryptApiKey(...) : null` 这类兜底或静默降级写法。
+- `JWT_SECRET`（加密：服务商凭据）与 `IMPERSONATION_SECRET`（签名：模拟登录令牌）是**两把独立密钥**，各自 ≥32 字节随机值，禁止相等或互为前缀，禁止任何内置默认值。API Key **不使用**可逆加密（只存 SHA-256 摘要，见下）。
+- 所有取值必须经过 `src/secrets.ts`：`getJwtSecret(env)` / `getImpersonationSecret(env)` / `requireSecret(name, value)`；缺失或过弱会抛 `SecretConfigError`（消息不含密钥内容）。**严禁**再写 `env.JWT_SECRET || ''`、`secret ? ... : null` 这类兜底或静默降级写法。
 - 新增任何运行时入口（fetch / scheduled / queue，以及未来的 DO、R2 触发器）首行调用 `assertRuntimeSecrets(env)`：HTTP 入口用 try/catch 返回 503，非 HTTP 入口**不要捕获**，让漏配在 Workers 日志里显式失败。
 - Webhook 的 `secret` 属于用户可选配置：未配置时显式跳过 `X-Webhook-Signature` 并 `console.warn`，禁止用空串去做 HMAC（WebCrypto 会抛 DataError，空 catch 会让投递静默失败）。
 - 上线顺序：先 `npx wrangler secret put` 两把密钥，再 `wrangler deploy`。审计背景见 `docs/security-H3-fail-fast.md`。
@@ -30,7 +30,8 @@
 - **`category_routes` 表已废弃**（迁移 004），保留但不使用。
 - **登录自动 API Key / Cookie 会话**：用户通过 `POST /v1/setup/key-from-password` 登录时自动创建的 Key 标记 `auto_created=1`，过期时间由 `auto_api_key_ttl_hours` 控制。这类 Key **不展示在** Dashboard API Keys 列表和 Admin 用户 Key 计数中。后台页面通过 `teaven_auth` HttpOnly Cookie 使用该 Key，前端不得把登录 Key 持久化到 `localStorage`。Cron + 懒清理 + 认证中间件三重机制确保过期 Key 被及时删除。
 - **API Key 权限边界**：通过已有 API Key 创建新 Key 时，新 Key 权限不得超过当前 Key 已有权限，防止低权限 Key 自我提权。
-- **密码存储**：新密码使用 PBKDF2-SHA256 加盐哈希。旧 SHA-256 密码仅用于兼容，成功登录或 reveal 后必须自动升级。
+- **API Key 存储（H-1，硬性规范）**：`api_keys` 只存 `api_key_hash`（SHA-256）与 `api_key_prefix`，**禁止**再保存可还原的明文/密文。`api_key_encrypted` 已废弃（migration 013 清空存量并由触发器保证恒为 NULL）。明文仅在「创建」与「重新签发」的响应里出现一次；重看诉求走 `POST /v1/api-keys/:id/rotate`（登录密码二次验证 + 按用户 5 次失败限流 + 审计日志），旧 Key 立即失效。`encryptApiKey`/`decryptApiKey` **只允许**用于 Provider 凭据（`enc:v1:`）。详见 `docs/security-H1-api-key-hash-only.md`。
+- **密码存储**：新密码使用 PBKDF2-SHA256 加盐哈希。旧 SHA-256 密码仅用于兼容，成功登录或重新签发（`/rotate` 验证密码）后必须自动升级。
 - **Provider 凭据保护**：SMTP `password` 和 API `api_key` 使用 `JWT_SECRET` 以 `enc:v1:` 加密入库；`/v1/admin/providers` 只返回掩码。创建/更新含敏感 Provider 配置前必须确保 `JWT_SECRET` 已配置。
 - 前端 `dashboard_html.ts` 为用户后台（只读），`admin_html.ts` 为超级管理员后台（完整管理）。用户后台含"个人中心"页面，普通用户可通过 `PUT /v1/dashboard/profile` 修改自己的昵称（邮箱不可改）；`GET /v1/dashboard/profile` 返回当前用户资料。
 - 用户注册后自动获得使用全局资源的权限，无需单独绑定。

@@ -2,8 +2,7 @@
 // 用于创建第一个管理员用户和 API Key
 import { Hono } from 'hono';
 import { getDB } from '../db';
-import { generateApiKey, encryptApiKey, hashPassword, verifyPassword } from '../auth';
-import { getJwtSecret } from '../secrets';
+import { generateApiKey, hashPassword, verifyPassword } from '../auth';
 import { uuidv7 } from '../uuid';
 import { getIntSetting } from '../settings';
 import { isValidEmail } from '../utils';
@@ -80,8 +79,6 @@ setupRouter.post('/init', async (c) => {
   const apiKeyId = uuidv7();
 
   const allPermissions: Permission[] = ['SEND_MAIL', 'MANAGE_TEMPLATE', 'READ_LOG', 'MANAGE_PROVIDER', 'VERIFY_CODE'];
-  // [H-3] 缺失即抛错：注册首位超管时若没有 JWT_SECRET，宁可失败也不要写下无法解密的记录
-  const secret = getJwtSecret(c.env);
 
   await db.createApiKey({
     id: apiKeyId,
@@ -89,8 +86,7 @@ setupRouter.post('/init', async (c) => {
     name: 'Admin Key',
     api_key_hash: hash,
     api_key_prefix: prefix,
-    // [H-3] 去掉静默降级三元，加密失败即请求失败
-    api_key_encrypted: await encryptApiKey(raw, secret),
+    // [H-1] 只存 SHA-256 摘要，不落任何可还原副本
     permissions: allPermissions,
     enabled: 1,
     auto_created: 0,
@@ -112,7 +108,7 @@ setupRouter.post('/init', async (c) => {
         key: raw,
         prefix,
         permissions: allPermissions,
-        message: 'Store this API key securely. You can also copy it later from the API Keys page.',
+        message: 'Store this API key securely. It is shown only once and cannot be retrieved later — rotate it if lost.',
       },
     },
   }, 201);
@@ -227,8 +223,6 @@ setupRouter.post('/key-from-password', async (c) => {
     const allPermissions: Permission[] = ['SEND_MAIL', 'MANAGE_TEMPLATE', 'READ_LOG', 'MANAGE_PROVIDER', 'VERIFY_CODE'];
     const { raw, hash, prefix } = await generateApiKey();
     const apiKeyId = uuidv7();
-    // [H-3] 登录自动建 Key 也必须有真实密钥：空串派生的 AES 密钥可被离线复现
-    const secret = getJwtSecret(c.env);
     const ttlHours = await getIntSetting(c.env.DB, 'auto_api_key_ttl_hours', 1, 24);
 
     await db.createApiKey({
@@ -237,8 +231,7 @@ setupRouter.post('/key-from-password', async (c) => {
       name: body.name || 'Login Key',
       api_key_hash: hash,
       api_key_prefix: prefix,
-      // [H-3] 去掉静默降级三元
-      api_key_encrypted: await encryptApiKey(raw, secret),
+      // [H-1] 只存 SHA-256 摘要；登录会话 Key 不提供重新签发（见 /v1/api-keys/:id/rotate）
       permissions: allPermissions,
       enabled: 1,
       auto_created: 1,
@@ -293,6 +286,10 @@ async function ensureTables(db: D1Database): Promise<void> {
     `CREATE TABLE IF NOT EXISTS system_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT 'general', description TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')), updated_by TEXT)`,
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_templates_code_version ON templates(user_id, template_code, version)`,
     `CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(api_key_hash)`,
+    // [H-1] api_key_encrypted 已废弃（只存哈希）。触发器让任何试图写回可逆密文的路径立刻失败，
+    // 与 migration 013 保持一致，避免首次部署走 ensureTables 时缺少这层守护。
+    `CREATE TRIGGER IF NOT EXISTS trg_api_keys_hash_only_insert BEFORE INSERT ON api_keys WHEN NEW.api_key_encrypted IS NOT NULL BEGIN SELECT RAISE(ABORT, 'H-1 violation: api_key_encrypted must stay NULL'); END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_api_keys_hash_only_update BEFORE UPDATE OF api_key_encrypted ON api_keys WHEN NEW.api_key_encrypted IS NOT NULL BEGIN SELECT RAISE(ABORT, 'H-1 violation: api_key_encrypted must stay NULL'); END`,
     `CREATE INDEX IF NOT EXISTS idx_mail_queue_status ON mail_queue(status)`,
     `CREATE INDEX IF NOT EXISTS idx_daily_stats_user_date ON daily_stats(user_id, date)`,
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_daily_stats_unique ON daily_stats(user_id, date)`,
@@ -310,6 +307,7 @@ async function ensureTables(db: D1Database): Promise<void> {
   const alterStatements = [
     `ALTER TABLE api_keys ADD COLUMN auto_created INTEGER NOT NULL DEFAULT 0`,
     `ALTER TABLE api_keys ADD COLUMN expires_at TEXT`,
+    // [H-1] 仅为兼容旧库结构保留（新代码不写该列，migration 013 会清空并加触发器）
     `ALTER TABLE api_keys ADD COLUMN api_key_encrypted TEXT`,
     `ALTER TABLE accounts ADD COLUMN categories TEXT DEFAULT ''`,
   ];

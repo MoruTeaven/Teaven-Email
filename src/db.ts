@@ -66,14 +66,16 @@ export function getDB(db: D1Database) {
       }
     },
 
+    // [H-1] 只写哈希与前缀，绝不写 api_key_encrypted（migration 013 的触发器会拒绝非 NULL）。
+    // 明文由调用方在响应里一次性返回，不进数据库、不进日志。
     async createApiKey(apiKey: Omit<ApiKey, 'created_at' | 'updated_at'>): Promise<void> {
       try {
         await db.prepare(
-          `INSERT INTO api_keys (id, user_id, name, api_key_hash, api_key_prefix, api_key_encrypted, permissions, enabled, auto_created, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO api_keys (id, user_id, name, api_key_hash, api_key_prefix, permissions, enabled, auto_created, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).bind(
           apiKey.id, apiKey.user_id, apiKey.name, apiKey.api_key_hash,
-          apiKey.api_key_prefix, apiKey.api_key_encrypted ?? null,
+          apiKey.api_key_prefix,
           JSON.stringify(apiKey.permissions), apiKey.enabled,
           apiKey.auto_created ?? 0, apiKey.expires_at ?? null
         ).run();
@@ -92,6 +94,18 @@ export function getDB(db: D1Database) {
         }
         throw err;
       }
+    },
+
+    // [H-1] 重新签发：只替换哈希/前缀，旧 Key 的明文立即失效。
+    // 认证路径每请求按 hash 查 D1（无 KV / isolate 缓存），所以撤销与轮换都是即时生效的；
+    // 顺带把历史遗留的 api_key_encrypted 置空（幂等，等 migration 013 全量清空）。
+    async rotateApiKey(id: string, userId: string, apiKeyHash: string, apiKeyPrefix: string): Promise<void> {
+      await db.prepare(
+        `UPDATE api_keys
+            SET api_key_hash = ?, api_key_prefix = ?, api_key_encrypted = NULL,
+                last_used_at = NULL, updated_at = datetime('now')
+          WHERE id = ? AND user_id = ?`
+      ).bind(apiKeyHash, apiKeyPrefix, id, userId).run();
     },
 
     async updateApiKeyLastUsed(id: string): Promise<void> {

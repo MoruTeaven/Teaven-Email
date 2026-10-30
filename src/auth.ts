@@ -13,6 +13,11 @@ const PASSWORD_SALT_BYTES = 16;
 const PASSWORD_KEY_BYTES = 32;
 
 // 生成 API Key 哈希 (Web Crypto)
+//
+// [H-1] API Key 的唯一落库形态。Key 本身是 32 字节 CSPRNG 随机串（256 bit 熵），
+// 因此不需要加盐/慢哈希：SHA-256 已经让"由哈希反推 Key"等价于暴力穷举 2^256。
+// 认证时按 hash 做等值查表（`idx_api_keys_hash`），不做字符串比较，
+// 所以也不存在可被利用的比较时序侧信道。
 export async function hashApiKey(apiKey: string): Promise<string> {
   const encoder = new TextEncoder();
   const data = encoder.encode(apiKey);
@@ -31,8 +36,17 @@ export async function generateApiKey(): Promise<{ raw: string; hash: string; pre
   return { raw, hash, prefix };
 }
 
-// AES-256-GCM 加密 API Key 原始值
-// 使用 JWT_SECRET 派生加密密钥，IV 随机生成
+// AES-256-GCM 加密 —— 【仅限 Provider 凭据，禁止用于 API Key】
+//
+// [H-1] API Key 不适用本函数：Key 一旦可逆存储，D1 拖库 + JWT_SECRET 泄露即可批量还原
+// 全部发信凭据（冒用发信、绕配额、污染 SPF/DMARC 声誉）。API Key 只存 SHA-256 摘要，
+// 明文仅在创建/重新签发时一次性返回，见 src/routes/api_keys.ts。
+// 这里保留可逆加密是因为 SMTP/API 发信通道**必须**能取回原始密码去连上游，没有替代方案。
+//
+// 现状：PBKDF2(JWT_SECRET, 固定盐 'teaven-email-key-enc') 派生 AES-256 密钥，
+// 每次加密使用 12 字节随机 IV（crypto.getRandomValues），GCM tag 由 WebCrypto 校验
+// （解密失败会抛错，不会返回伪造明文）。固定盐是历史格式，改动它会让存量密文解不开，
+// 因此仅在轮换流程中处理（见 docs/security-C2-secret-rotation.md）。
 export async function encryptApiKey(rawKey: string, secret: string): Promise<string> {
   const encoder = new TextEncoder();
   // 用 SHA-256 从 secret 派生 256-bit AES 密钥
@@ -56,7 +70,8 @@ export async function encryptApiKey(rawKey: string, secret: string): Promise<str
   return btoa(String.fromCharCode(...combined));
 }
 
-// AES-256-GCM 解密 API Key
+// AES-256-GCM 解密（仅限 Provider 凭据；API Key 已不再保存任何可还原密文）
+// 格式: base64(iv[12] || ciphertext+tag)。GCM tag 校验失败时 WebCrypto 直接抛错。
 export async function decryptApiKey(encrypted: string, secret: string): Promise<string> {
   const encoder = new TextEncoder();
   const combined = Uint8Array.from(atob(encrypted), c => c.charCodeAt(0));
@@ -186,8 +201,10 @@ export async function verifyPassword(password: string, storedHash: string): Prom
   }
 
   const legacyHash = await legacySha256PasswordHash(password);
+  // [H-1] 常量时间比较：旧 SHA-256 路径此前用 `===`，长度相同但逐字节比较会提前返回，
+  // 理论上可被时序测量放大。这里改为累计异或（不因首个不同字节而短路）。
   return {
-    valid: legacyHash === storedHash,
+    valid: timingSafeEqualBytes(new TextEncoder().encode(legacyHash), new TextEncoder().encode(storedHash)),
     needsRehash: true,
   };
 }

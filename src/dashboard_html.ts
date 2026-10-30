@@ -1039,7 +1039,7 @@ th.sort-icon{cursor:pointer;user-select:none}th.sort-icon .arrow{opacity:.3;marg
                   '</div>' +
                   '<div class="list-item-actions">' +
                     '<span class="badge ' + (k.enabled ? 'badge-success' : 'badge-muted') + '">' + (k.enabled ? '启用' : '禁用') + '</span>' +
-                    (k.encrypted ? '<button class="btn btn-sm btn-ghost" data-keyid="' + esc(k.id) + '" onclick="showRevealApiKeyModal(this.dataset.keyid)">复制</button>' : '<span class="badge badge-warning" style="cursor:default;" title="此密钥创建于加密功能上线前，无法查看，请删除后重建">旧版密钥</span>') +
+                    '<button class="btn btn-sm btn-ghost" data-keyid="' + esc(k.id) + '" onclick="showRotateApiKeyModal(this.dataset.keyid)">重新签发</button>' +
                     '<button class="btn btn-sm btn-ghost" data-keyid="' + esc(k.id) + '" data-keyenabled="' + (!k.enabled ? 1 : 0) + '" onclick="toggleApiKey(this.dataset.keyid, +this.dataset.keyenabled)">' + (k.enabled ? '禁用' : '启用') + '</button>' +
                     '<button class="btn btn-sm btn-danger" data-keyid="' + esc(k.id) + '" onclick="deleteApiKey(this.dataset.keyid)">删除</button>' +
                   '</div>' +
@@ -1094,7 +1094,7 @@ th.sort-icon{cursor:pointer;user-select:none}th.sort-icon .arrow{opacity:.3;marg
               '<div class="card-title">API Key 创建成功</div>' +
               '<button class="btn btn-sm btn-ghost" onclick="document.getElementById(&#39;key-reveal&#39;).remove()">关闭</button>' +
             '</div>' +
-            '<p style="color: var(--text-muted); margin-bottom: 12px;">请保存此 Key。后续可在 API Keys 列表中验证密码后重新查看。</p>' +
+            '<p style="color: var(--text-muted); margin-bottom: 12px;">此 Key <b>仅显示这一次</b>，请立即复制保存。服务端不保存可还原副本，关闭后无法再次查看；若丢失请使用「重新签发」。</p>' +
             '<div class="code-block"><span class="key-highlight">' + esc(resp.data.api_key) + '</span></div>' +
           '</div>');
           toast('API Key 创建成功');
@@ -1117,35 +1117,37 @@ th.sort-icon{cursor:pointer;user-select:none}th.sort-icon .arrow{opacity:.3;marg
       toast('API Key 已删除');
     }
 
-    function showRevealApiKeyModal(id) {
+    // [H-1] 服务端不再保存可还原的 Key 副本：没有"重看"，只有"重新签发"。
+    // 验证密码 → 旧 Key 立即失效 → 新 Key 只显示一次。
+    function showRotateApiKeyModal(id) {
       var overlay = document.createElement('div');
       overlay.className = 'modal-overlay';
-      overlay.innerHTML = '<div class="modal" style="max-width: 480px;">' +
-        '<div class="modal-title">验证身份</div>' +
-        '<p style="color: var(--text-muted); margin-bottom: 16px; font-size: 0.85rem;">请输入你的账号密码以查看 API Key</p>' +
+      overlay.innerHTML = '<div class="modal" style="max-width: 520px;">' +
+        '<div class="modal-title">重新签发 API Key</div>' +
+        '<p style="color: var(--text-muted); margin-bottom: 16px; font-size: 0.85rem;">出于安全考虑，服务端不保存可还原的 Key 副本。确认签发后<b>当前 Key 立即失效</b>，所有正在使用它的服务都需要换成新 Key。</p>' +
         '<div class="form-group">' +
-          '<label class="form-label">密码</label>' +
-          '<input class="form-input" id="reveal-pwd" type="password" placeholder="输入登录密码">' +
+          '<label class="form-label">登录密码（二次确认）</label>' +
+          '<input class="form-input" id="rotate-pwd" type="password" placeholder="输入登录密码">' +
         '</div>' +
         '<div class="modal-footer">' +
           '<button class="btn btn-ghost" onclick="this.closest(&#39;.modal-overlay&#39;).remove()">取消</button>' +
-          '<button class="btn btn-primary" id="reveal-submit">查看</button>' +
+          '<button class="btn btn-primary" id="rotate-submit">确认签发</button>' +
         '</div>' +
       '</div>';
       document.body.appendChild(overlay);
 
-      overlay.querySelector('#reveal-submit').addEventListener('click', async function() {
-        var pwd = overlay.querySelector('#reveal-pwd').value.trim();
+      overlay.querySelector('#rotate-submit').addEventListener('click', async function() {
+        var pwd = overlay.querySelector('#rotate-pwd').value.trim();
         if (!pwd) { toast('请输入密码', 'error'); return; }
-        var resp = await api('/api-keys/' + id + '/reveal', { method: 'POST', body: JSON.stringify({ password: pwd }) });
+        var resp = await apiMutate('/api-keys/' + id + '/rotate', { method: 'POST', body: JSON.stringify({ password: pwd }) });
         if (resp.success && resp.data && resp.data.api_key) {
           overlay.remove();
-          // 显示 key 并支持一键复制
+          // 新 Key 仅此一次展示，支持一键复制
           var revealOverlay = document.createElement('div');
           revealOverlay.className = 'modal-overlay';
           revealOverlay.innerHTML = '<div class="modal" style="max-width: 560px;">' +
-            '<div class="modal-title">API Key</div>' +
-            '<p style="color: var(--text-muted); margin-bottom: 12px; font-size: 0.85rem;">请安全保存，不要分享给他人。</p>' +
+            '<div class="modal-title">新 API Key 已签发</div>' +
+            '<p style="color: var(--text-muted); margin-bottom: 12px; font-size: 0.85rem;">旧 Key 已立即失效。新 Key 仅显示这一次，请立即保存。</p>' +
             '<div class="code-block" style="font-size: 0.78rem; word-break: break-all; margin-bottom: 16px;">' + esc(resp.data.api_key) + '</div>' +
             '<div class="modal-footer">' +
               '<button class="btn btn-ghost" onclick="this.closest(&#39;.modal-overlay&#39;).remove()">关闭</button>' +
@@ -1167,8 +1169,10 @@ th.sort-icon{cursor:pointer;user-select:none}th.sort-icon .arrow{opacity:.3;marg
             }
           });
           revealOverlay.addEventListener('click', function(e) { if (e.target === revealOverlay) revealOverlay.remove(); });
+          renderPage('api-keys');
+          toast('已重新签发，旧 Key 已失效');
         } else {
-          toast(resp.error || '验证失败', 'error');
+          toast(resp.error || '签发失败', 'error');
         }
       });
       overlay.addEventListener('click', function(e) { if (e.target === overlay) overlay.remove(); });
