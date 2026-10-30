@@ -3,9 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "deploy": "wrangler deploy src/index.ts",
+    "deploy": "node scripts/check-deploy-auth.mjs && wrangler deploy src/index.ts",
     "build": "wrangler deploy --dry-run src/index.ts",
-    "db:migrate": "wrangler d1 migrations apply teaven-email-db --remote",
+    "db:migrate": "node scripts/check-deploy-auth.mjs && wrangler d1 migrations apply teaven-email-db --remote",
     "typecheck": "tsc --noEmit",
     "dev": "wrangler dev"
   },
