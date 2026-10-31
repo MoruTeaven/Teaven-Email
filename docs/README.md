@@ -10,6 +10,14 @@
 | [部署指南](./deployment.md) | Cloudflare Workers 部署流程 |
 | [开发指南](./development.md) | 本地开发、调试、代码规范 |
 
+### 安全处置手册
+
+| 文档 | 说明 |
+|------|------|
+| [H-2 邮件日志脱敏](./security-H2-mail-logs.md) | mail_logs 只写白名单元数据 + 30 天保留期 |
+| [H-3 密钥 fail-fast](./security-H3-fail-fast.md) | JWT_SECRET / IMPERSONATION_SECRET 取值规范 |
+| [M-1 部署鉴权](./security-M1-deploy-auth.md) | 最小权限 API Token 部署、OAuth 禁用于部署、轮换与 IP 限制 |
+
 ## 项目概述
 
 Teaven Email 是一个基于 **Cloudflare Workers** 的**多用户邮件基础设施平台**，为 SaaS 应用提供完整的邮件发送、模板管理、发送通道管理和异步队列处理能力。

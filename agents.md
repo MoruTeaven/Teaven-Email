@@ -5,6 +5,13 @@
 - **禁止本地部署尝试**：本项目只支持 Cloudflare Workers 部署，不要在任何情况下建议或执行本地服务器启动、`npm run dev` 中的本地 HTTP 服务、或其他非 Cloudflare 的部署方式。
 - 本地开发仅使用 `wrangler dev`（Cloudflare Workers 本地模拟），如涉及预览也仅通过 wrangler 本地环境。
 
+## 部署鉴权（M-1，硬性规范）
+
+- **部署与远程迁移禁止使用 OAuth 登录态**：`npm run deploy` / `npm run db:migrate` 已前置 `scripts/check-deploy-auth.mjs`，未设置最小权限 `CLOUDFLARE_API_TOKEN` 时直接失败，绝不回退到本机 `wrangler login` 的全量 scope OAuth 凭据（含 offline_access，泄露即整号接管）。
+- `wrangler login` 仅限人类本地交互调试，禁止用于脚本、CI、AI 会话；用完 `wrangler logout`。
+- 禁止 `CLOUDFLARE_API_KEY` / `CLOUDFLARE_EMAIL`（Global API Key = 账号全量权限且永不轮换）。
+- Token 创建步骤、最小权限清单、轮换与 IP 限制、部署保护见 `docs/security-M1-deploy-auth.md`。
+
 ## Git 约束
 
 - **不要主动同步 git**：不要执行 `git add`、`git commit`、`git push`、`git pull` 等 git 操作，除非用户明确要求。不得擅自修改 git 历史或分支状态。
