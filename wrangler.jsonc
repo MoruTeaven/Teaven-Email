@@ -28,6 +28,11 @@
   "triggers": {
     "crons": ["* * * * *"]
   },
+  // [M-2] 显式禁用 source map 上传：完整服务端编译产物与映射不离开本地。
+  // 当前锁定 wrangler 3.114 未设此字段时默认不上传；Wrangler 4.150.0（2026-10-20）起
+  // deploy/versions upload/preview 默认生成并上传 source map，显式 false 防升级后默认值漂移。
+  // 生产排障需要反解堆栈时临时改为 true，用后立即还原。
+  "upload_source_maps": false,
   "observability": {
     "enabled": true
   }
