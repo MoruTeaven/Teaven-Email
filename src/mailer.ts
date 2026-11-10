@@ -5,6 +5,7 @@ import { uuidv7 } from './uuid';
 import { decryptApiKey } from './auth';
 import { requireSecret } from './secrets';
 import { htmlToText } from './utils';
+import { sanitizeHeaderValue, sanitizeDisplayName, isValidSmtpEmail, applyDotStuffing } from './mail-sanitize';
 
 export interface SendResult {
   success: boolean;
@@ -43,22 +44,42 @@ function foldBase64(input: string): string {
   return input.replace(/.{1,76}/g, '$&\r\n').trimEnd();
 }
 
+// [E-1] TAB(0x09) 是 RFC 5322 合法的头部空白；其余控制字符已被 sendEmail/buildMimeMessage 消毒
 function encodeHeader(value: string): string {
-  return /^[\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${toBase64(value)}?=`;
+  return /^[\x09\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${toBase64(value)}?=`;
 }
+
+// [E-1] RFC 5322 头部特殊字符：display-name 裸拼含这些字符会破坏 "Name <addr>" 结构（伪造地址），
+// 因此含任一特殊字符（或非 ASCII）时强制走 RFC 2047 编码
+const DISPLAY_NAME_SPECIALS = /["(),.:;<>@\[\]\\]/;
 
 function formatAddress(email: string, name?: string): string {
   if (!name) return `<${email}>`;
-  return `${encodeHeader(name)} <${email}>`;
+  const encoded = (/[^\x09\x20-\x7e]/.test(name) || DISPLAY_NAME_SPECIALS.test(name))
+    ? `=?UTF-8?B?${toBase64(name)}?=`
+    : name;
+  return `${encoded} <${email}>`;
+}
+
+// [E-1] 第三方 REST 通道 "Name <email>" 拼接：显示名剥 <> " \ 防伪造地址结构
+function formatRestFrom(params: SendParams): string {
+  const name = params.fromName ? sanitizeDisplayName(params.fromName) : '';
+  return `${name} <${params.from}>`.trim();
 }
 
 function buildMimeMessage(params: SendParams): string {
+  // [E-1] 双保险：进入 MIME 头部段前，from/to 再过一次严格邮箱校验，subject/fromName 消毒。
+  // 头部值不再可能含 CR/LF/NUL，无法拆分头部行或构造 "\r\n.\r\n" 终止 DATA。
+  if (!isValidSmtpEmail(params.from)) throw new Error('Invalid sender email address');
+  if (!isValidSmtpEmail(params.to)) throw new Error('Invalid recipient email address');
+  const fromName = params.fromName ? sanitizeHeaderValue(params.fromName) : undefined;
+  const subject = sanitizeHeaderValue(params.subject);
   const boundary = `teaven-${uuidv7()}`;
   const text = params.text || htmlToText(params.html);
   const headers = [
-    `From: ${formatAddress(params.from, params.fromName)}`,
+    `From: ${formatAddress(params.from, fromName)}`,
     `To: <${params.to}>`,
-    `Subject: ${encodeHeader(params.subject)}`,
+    `Subject: ${encodeHeader(subject)}`,
     'MIME-Version: 1.0',
     `Message-ID: <${uuidv7()}@teaven-email>`,
     `Date: ${new Date().toUTCString()}`,
@@ -162,13 +183,20 @@ async function sendViaSmtp(config: SmtpConfig, params: SendParams): Promise<Send
       await expect([235]);
     }
 
+    // [E-1] 信封命令双保险：sendEmail 汇聚点已校验，此处再挡一次防内部绕过；
+    // 校验后的地址不含 CR/LF/空格/尖括号，命令行无法被拆分注入。
+    if (!isValidSmtpEmail(params.from) || !isValidSmtpEmail(params.to)) {
+      return { success: false, error: 'Invalid email address for SMTP envelope' };
+    }
+
     await writeCommand(`MAIL FROM:<${params.from}>`);
     await expect([250]);
     await writeCommand(`RCPT TO:<${params.to}>`);
     await expect([250, 251]);
     await writeCommand('DATA');
     await expect([354]);
-    await writeCommand(`${buildMimeMessage(params)}\r\n.`);
+    // [E-1] RFC 5321 §4.5.2 dot-stuffing：DATA 载荷行首 "." 双写，防 "\r\n.\r\n" 提前终止 DATA
+    await writeCommand(`${applyDotStuffing(buildMimeMessage(params))}\r\n.`);
     const dataResponse = await expect([250]);
     await writeCommand('QUIT');
 
@@ -252,7 +280,7 @@ async function sendViaApi(config: ApiProviderConfig, params: SendParams): Promis
           'Content-Type': 'application/x-www-form-urlencoded',
         };
         const mailgunParams = new URLSearchParams();
-        mailgunParams.append('from', `${params.fromName || ''} <${params.from}>`);
+        mailgunParams.append('from', formatRestFrom(params));
         mailgunParams.append('to', params.to);
         mailgunParams.append('subject', params.subject);
         mailgunParams.append('html', params.html);
@@ -266,7 +294,7 @@ async function sendViaApi(config: ApiProviderConfig, params: SendParams): Promis
           'Content-Type': 'application/json',
         };
         body = JSON.stringify({
-          from: `${params.fromName || ''} <${params.from}>`,
+          from: formatRestFrom(params),
           to: [params.to],
           subject: params.subject,
           html: params.html,
@@ -326,7 +354,7 @@ async function sendViaApi(config: ApiProviderConfig, params: SendParams): Promis
           'Content-Type': 'application/json',
         };
         body = JSON.stringify({
-          from: `${params.fromName || ''} <${params.from}>`,
+          from: formatRestFrom(params),
           to: params.to,
           subject: params.subject,
           html: params.html,
@@ -355,6 +383,26 @@ export async function sendEmail(
   params: SendParams,
   env?: Env
 ): Promise<SendResult> {
+  // [E-1] 汇聚点统一消毒：全部发送通道（SMTP / Cloudflare Email / 第三方 REST）共用。
+  // - from/to 必须是严格 SMTP 邮箱（拒绝 CR/LF/NUL/空格/尖括号/引号），信封命令无法被注入；
+  // - subject/fromName 剥离控制字符，MIME 头部段无法被拆分或提前终止 DATA；
+  // - html/text 为邮件正文（SMTP 走 base64、REST 走 JSON 结构），不做改写。
+  const from = params.from.trim();
+  const to = params.to.trim();
+  if (!isValidSmtpEmail(from)) {
+    return { success: false, error: 'Invalid sender email address' };
+  }
+  if (!isValidSmtpEmail(to)) {
+    return { success: false, error: 'Invalid recipient email address' };
+  }
+  const safeParams: SendParams = {
+    ...params,
+    from,
+    to,
+    fromName: params.fromName ? sanitizeHeaderValue(params.fromName) : undefined,
+    subject: sanitizeHeaderValue(params.subject),
+  };
+
   let config: ProviderConfig;
   try {
     const parsed = typeof provider.config === 'string'
@@ -367,11 +415,11 @@ export async function sendEmail(
 
   switch (provider.type) {
     case 'smtp':
-      return sendViaSmtp(config as SmtpConfig, params);
+      return sendViaSmtp(config as SmtpConfig, safeParams);
     case 'cloudflare_email':
-      return sendViaCloudflareEmail(config as CloudflareEmailConfig, params, env);
+      return sendViaCloudflareEmail(config as CloudflareEmailConfig, safeParams, env);
     case 'api':
-      return sendViaApi(config as ApiProviderConfig, params);
+      return sendViaApi(config as ApiProviderConfig, safeParams);
     default:
       return { success: false, error: `Unknown provider type: ${provider.type}` };
   }

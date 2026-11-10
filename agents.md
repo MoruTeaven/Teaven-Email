@@ -29,6 +29,14 @@
 - Webhook 的 `secret` 属于用户可选配置：未配置时显式跳过 `X-Webhook-Signature` 并 `console.warn`，禁止用空串去做 HMAC（WebCrypto 会抛 DataError，空 catch 会让投递静默失败）。
 - 上线顺序：先 `npx wrangler secret put` 两把密钥，再 `wrangler deploy`。审计背景见 `docs/security-H3-fail-fast.md`。
 
+## SMTP 发信注入防御（E-1，硬性规范）
+
+- 所有发送通道（SMTP / Cloudflare Email / 第三方 REST）的用户可控值（`from`/`to`/`subject`/`fromName`）必须经过 `src/mail-sanitize.ts` 消毒：`from`/`to` 过 `isValidSmtpEmail`（严格 dot-atom 邮箱，拒绝 CR/LF/NUL/空格/尖括号/引号）；`subject`/`fromName` 过 `sanitizeHeaderValue`（剥离 C0 控制符与 DEL，仅保留 TAB）。
+- **禁止**绕过 `sendEmail` 汇聚点直接调用 `sendViaSmtp`/`sendViaApi`/`sendViaCloudflareEmail` 新增发送路径；信封命令（`MAIL FROM`/`RCPT TO`）参数严禁裸拼未校验值。
+- DATA 载荷写入前必须 `applyDotStuffing`（RFC 5321 §4.5.2 行首句点双写），否则正文中的 `\r\n.\r\n` 会被上游当作 DATA 终止序列并按命令解析。
+- display-name 含 RFC 5322 特殊字符或非 ASCII 时必须走 RFC 2047 编码；REST 通道 `Name <email>` 拼接统一走 `formatRestFrom`。
+- 架构方向：首选 Cloudflare `send_email` 绑定或服务商 REST API，逐步淘汰裸 socket 拼 SMTP 协议。审计背景见 `docs/security-E1-smtp-injection.md`，自检：`node validate-e1-smtp-injection.mjs`。
+
 ## 权限与资源归属
 
 - **发送通道和发件账号为全局资源**，不由任何用户私有。仅超级管理员（`/v1/admin/*`）可创建、修改、删除。
