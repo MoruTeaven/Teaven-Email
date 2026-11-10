@@ -4,8 +4,11 @@ node_modules/
 # Build output
 dist/
 .mf/
+# [M-2] 构建产物附带的 source map 一律不入库、不外发
+*.map
 
 # Validation script
+# [M-2] dev 临时校验脚本不入库；validate-h1-*.mjs / validate-h2-*.mjs 为安全自检交付物，有意入库
 validate.js
 
 
@@ -36,5 +39,5 @@ Thumbs.db
 *.log
 npm-debug.log*
 
-# Docs
+# Docs（内部文档默认不入库；docs/ 下 security-*.md 等为安全任务交付物，属历史已跟踪例外）
 docs/
