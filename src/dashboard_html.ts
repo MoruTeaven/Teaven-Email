@@ -242,6 +242,8 @@ a.nav-item{text-decoration:none}
 .list-item{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border-light);transition:all .15s}
 .list-item:last-child{border-bottom:none}
 .list-item:hover{background:var(--bg-card-hover)}
+.log-row{cursor:pointer}
+.log-row:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
 .list-item-info{flex:1}
 .list-item-title{font-size:.92rem;font-weight:600;color:var(--text-primary);margin-bottom:2px}
 .list-item-subtitle{font-size:.76rem;color:var(--text-muted)}
@@ -1481,11 +1483,15 @@ th.sort-icon{cursor:pointer;user-select:none}th.sort-icon .arrow{opacity:.3;marg
       \`;
     }
 
+    // 发送日志详情所需的当前列表缓存（列表接口已含详情字段，无需额外请求）
+    var _mailLogCache = [];
+
     // 发送日志
     async function renderLogs(main) {
       if (!hasAuth()) { main.innerHTML = setupPage(); return; }
       var resp = await apiCache('/mail/logs?limit=100');
       var logs = resp.data || [];
+      _mailLogCache = logs;
 
       main.innerHTML = \`
         <div class="page-header">
@@ -1502,17 +1508,18 @@ th.sort-icon{cursor:pointer;user-select:none}th.sort-icon .arrow{opacity:.3;marg
             </div>
           \` : \`
             <div class="list-card">
-              \${logs.map(function(l) {
-                var badgeClass = l.status === 'sent' ? 'badge-success' : l.status === 'failed' ? 'badge-danger' : l.status === 'pending' ? 'badge-warning' : 'badge-muted';
-                return '<div class="list-item">' +
+              \${logs.map(function(l, idx) {
+                var badgeClass = logStatusBadge(l.status);
+                return '<div class="list-item log-row" data-logidx="' + idx + '" onclick="showMailLogDetail(this.dataset.logidx)" title="点击查看详情" role="button" tabindex="0">' +
                   '<div class="list-item-info">' +
                     '<div class="list-item-title">' + esc(l.to_email) + '</div>' +
-                    '<div class="list-item-subtitle">' + new Date(l.created_at).toLocaleString('zh-CN') + ' · ' + esc(l.subject) + '</div>' +
+                    '<div class="list-item-subtitle">' + formatLogTime(l.created_at) + ' · ' + esc(l.subject) + '</div>' +
                   '</div>' +
                   '<div class="list-item-actions">' +
-                    '<span class="badge badge-info">' + esc((function() { var m = {VERIFY:'验证邮件',NOTIFY:'通知邮件',MARKETING:'营销邮件',SYSTEM:'系统邮件'}; return m[l.category]||l.category||'-'; })()) + '</span>' +
-                    '<span class="badge ' + badgeClass + '">' + esc(l.status) + '</span>' +
-                    '<span style="color: var(--text-muted); font-size: 0.8rem;">重试: ' + l.retry_count + '</span>' +
+                    '<span class="badge badge-info">' + esc(categoryLabel(l.category)) + '</span>' +
+                    '<span class="badge ' + badgeClass + '">' + esc(statusLabel(l.status)) + '</span>' +
+                    '<span style="color: var(--text-muted); font-size: 0.8rem;">重试: ' + (l.retry_count || 0) + '</span>' +
+                    '<button class="btn btn-sm btn-ghost" onclick="event.stopPropagation();showMailLogDetail(' + idx + ')">详情</button>' +
                   '</div>' +
                 '</div>';
               }).join('')}
@@ -1520,6 +1527,75 @@ th.sort-icon{cursor:pointer;user-select:none}th.sort-icon .arrow{opacity:.3;marg
           \`}
         </div>
       \`;
+
+      // 日志行支持键盘打开详情（回车 / 空格）
+      var rows = main.querySelectorAll('.log-row');
+      rows.forEach(function(row) {
+        row.addEventListener('keydown', function(e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            showMailLogDetail(row.dataset.logidx);
+          }
+        });
+      });
+    }
+
+    function logStatusBadge(status) {
+      return status === 'sent' || status === 'delivered' ? 'badge-success'
+        : status === 'failed' || status === 'bounced' || status === 'spam' ? 'badge-danger'
+        : status === 'pending' ? 'badge-warning' : 'badge-muted';
+    }
+
+    function statusLabel(status) {
+      var labels = { pending:'等待中', sent:'已发送', delivered:'已送达', failed:'失败', bounced:'退信', spam:'垃圾邮件' };
+      return labels[status] || status || '-';
+    }
+
+    function categoryLabel(category) {
+      var labels = { VERIFY:'验证邮件', NOTIFY:'通知邮件', MARKETING:'营销邮件', SYSTEM:'系统邮件' };
+      return labels[category] || category || '-';
+    }
+
+    function formatLogTime(value) {
+      if (!value) return '-';
+      var d = new Date(value);
+      if (isNaN(d.getTime())) return esc(value);
+      var pad = function(n) { return String(n).padStart(2, '0'); };
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+        ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    }
+
+    function logDetailItem(label, valueHtml) {
+      return '<div style="padding: 12px 14px; background: var(--bg-base); border: 1px solid var(--border-light); border-radius: var(--radius-sm);">' +
+        '<div style="font-size: .68rem; color: var(--text-muted); margin-bottom: 4px;">' + esc(label) + '</div>' +
+        '<div style="font-size: .82rem; color: var(--text-primary); word-break: break-all;">' + valueHtml + '</div>' +
+      '</div>';
+    }
+
+    // 发送日志详情：直接取列表缓存渲染，列表接口已返回详情所需字段（含错误信息 / Provider 响应）
+    function showMailLogDetail(idx) {
+      var l = _mailLogCache[Number(idx)];
+      if (!l) { toast('日志不存在或已刷新，请重新打开', 'warning'); return; }
+
+      var overlay = document.createElement('div');
+      overlay.className = 'modal-overlay';
+      overlay.innerHTML = '<div class="modal" style="max-width:720px;">' +
+        '<div class="modal-title">发送日志详情</div>' +
+        '<div class="grid-2" style="margin: 20px 0;">' +
+          logDetailItem('状态', '<span class="badge ' + logStatusBadge(l.status) + '">' + esc(statusLabel(l.status)) + '</span>') +
+          logDetailItem('分类', esc(categoryLabel(l.category))) +
+          logDetailItem('收件人', esc(l.to_email || '-')) +
+          logDetailItem('发送时间', esc(formatLogTime(l.created_at))) +
+          logDetailItem('重试次数', String(l.retry_count || 0)) +
+          logDetailItem('日志 ID', esc(l.id || '-')) +
+        '</div>' +
+        '<div class="form-group"><label class="form-label">主题</label><div class="code-block">' + esc(l.subject || '-') + '</div></div>' +
+        (l.error_message ? '<div class="form-group"><label class="form-label">错误信息</label><div class="code-block" style="color: var(--danger);">' + esc(l.error_message) + '</div></div>' : '') +
+        (l.provider_response ? '<div class="form-group"><label class="form-label">Provider 响应</label><div class="code-block">' + esc(l.provider_response) + '</div></div>' : '') +
+        '<div class="modal-footer"><button class="btn btn-primary" onclick="this.closest(&#39;.modal-overlay&#39;).remove()">关闭</button></div>' +
+      '</div>';
+      document.body.appendChild(overlay);
+      overlay.addEventListener('click', function(e) { if (e.target === overlay) overlay.remove(); });
     }
 
     // 个人中心
