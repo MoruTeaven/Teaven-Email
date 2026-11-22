@@ -580,6 +580,68 @@ a.nav-item{text-decoration:none}
     function hasAuth() {
       return !!API_KEY || localStorage.getItem('teaven_has_session') === '1';
     }
+
+    // 清除后台会话（不重载页面，供身份校验流程调用）
+    function clearAdminSession() {
+      sessionStorage.removeItem('teaven_admin_key');
+      localStorage.removeItem('teaven_admin_key');
+      localStorage.removeItem('teaven_has_session');
+      localStorage.removeItem('teaven_admin_name');
+      localStorage.removeItem('teaven_admin_email');
+    }
+
+    // 校验当前会话是否真的属于超级管理员。
+    // 背景：dashboard 与 admin 共用 teaven_has_session，普通用户会话也能满足 hasAuth()，
+    // 进入后台后所有 /admin/* 接口都会被 superAdminMiddleware 以 403 拒绝并刷满错误栈。
+    // 这里用 /dashboard/profile（普通 auth 中间件，读同一份凭据）取当前用户真实身份，
+    // 在渲染任何后台页面之前先拦截，避免误入与满屏 403。
+    async function resolveAdminIdentity() {
+      var headers = { 'Content-Type': 'application/json' };
+      if (API_KEY) headers.Authorization = 'Bearer ' + API_KEY;
+      try {
+        var res = await fetch(API_BASE + '/dashboard/profile', {
+          headers: headers,
+          credentials: 'same-origin'
+        });
+        if (res.status === 401) return { authenticated: false };
+        var data = await res.json();
+        if (!res.ok || !data.success || !data.data) return { authenticated: false };
+        return { authenticated: true, superAdmin: !!data.data.is_super_admin, user: data.data };
+      } catch (e) {
+        // 网络异常时保守处理：按未认证走登录页，不误入后台
+        return { authenticated: false };
+      }
+    }
+
+    // 无权限页：已登录但不是超管时展示，阻止继续加载后台数据
+    function renderNoPermission(user) {
+      var sidebar = document.getElementById('sidebar');
+      var mainWrap = document.getElementById('mainWrap');
+      var topHeader = document.querySelector('.top-header');
+      if (sidebar) sidebar.style.display = 'none';
+      if (mainWrap) mainWrap.style.marginLeft = '0';
+      if (topHeader) topHeader.style.display = 'none';
+      var who = (user && (user.name || user.email)) ? ('（当前账号：' + esc(user.name || user.email) + '）') : '';
+      var main = document.getElementById('main-content');
+      if (main) {
+        main.innerHTML = '<div style="max-width: 520px; margin: 100px auto; text-align: center;">' +
+          '<div style="font-size: 3rem; margin-bottom: 20px;"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--warning);"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div>' +
+          '<div style="font-size: 1.4rem; font-weight: 700; margin-bottom: 12px;">需要超级管理员权限</div>' +
+          '<div style="color: var(--text-muted); margin-bottom: 28px; line-height: 1.7;">当前账号' + who + '不是超级管理员，无法访问管理后台。<br>请使用超级管理员账号登录。</div>' +
+          '<div style="display: flex; gap: 12px; justify-content: center;">' +
+            '<a class="btn btn-ghost" href="/dashboard">返回用户后台</a>' +
+            '<button class="btn btn-primary" onclick="adminLogout()">切换账号</button>' +
+          '</div>' +
+        '</div>';
+      }
+    }
+
+    // 供无权限页"切换账号"按钮调用
+    function adminLogout() {
+      clearAdminSession();
+      fetch(API_BASE + '/setup/logout', { method: 'POST', credentials: 'same-origin' }).finally(function() { location.href = '/admin'; });
+    }
+
     var _accountsById = {};
     var _providersData = [];
     var _usersData = [];
@@ -2680,16 +2742,29 @@ a.nav-item{text-decoration:none}
       }).catch(function() { toast('网络错误，请重试', 'error'); });
     }
 
-    // 初始化
-    if (hasAuth()) {
+    // 初始化：先校验会话身份，确认是超级管理员再渲染后台
+    (async function init() {
+      syncAutoRefreshUI();
+      restartAutoRefresh();
+      if (!hasAuth()) {
+        document.getElementById('main-content').innerHTML = setupPage();
+        return;
+      }
+      var identity = await resolveAdminIdentity();
+      if (!identity.authenticated) {
+        clearAdminSession();
+        document.getElementById('main-content').innerHTML = setupPage();
+        return;
+      }
+      if (!identity.superAdmin) {
+        renderNoPermission(identity.user);
+        return;
+      }
       updateSidebarUser();
       var initialPage = normalizePage((location.hash || '#dashboard').slice(1));
       showSection(initialPage);
       preloadCorePages(initialPage);
-    }
-    else { document.getElementById('main-content').innerHTML = setupPage(); }
-    syncAutoRefreshUI();
-    restartAutoRefresh();
+    })();
   </script>
 </body>
 </html>`;

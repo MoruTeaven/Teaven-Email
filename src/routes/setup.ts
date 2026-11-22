@@ -165,7 +165,7 @@ setupRouter.post('/login', async (c) => {
     return c.json({
       success: true,
       data: {
-        user: { id: user.id, name: user.name, email: user.email },
+        user: { id: user.id, name: user.name, email: user.email, is_super_admin: user.is_super_admin },
         api_keys: apiKeys.map(k => ({
           id: k.id,
           name: k.name,
