@@ -597,7 +597,9 @@ a.nav-item{text-decoration:none}
     // 在渲染任何后台页面之前先拦截，避免误入与满屏 403。
     async function resolveAdminIdentity() {
       var headers = { 'Content-Type': 'application/json' };
-      if (API_KEY) headers.Authorization = 'Bearer ' + API_KEY;
+      // 实时读取，避免使用页面加载时的旧快照（如会话被清除后仍带旧 Key）
+      var currentKey = sessionStorage.getItem('teaven_admin_key') || API_KEY;
+      if (currentKey) headers.Authorization = 'Bearer ' + currentKey;
       try {
         var res = await fetch(API_BASE + '/dashboard/profile', {
           headers: headers,
