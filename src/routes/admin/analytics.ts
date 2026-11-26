@@ -339,7 +339,7 @@ router.get('/logs', superAdminMiddleware(), async (c) => {
   const where: string[] = [];
   const values: (string | number)[] = [];
   const validStatuses: MailStatus[] = ['pending', 'sent', 'delivered', 'failed', 'bounced', 'spam'];
-  const validCategories = ['VERIFY', 'NOTIFY', 'MARKETING', 'SYSTEM'];
+  const validCategories = ['VERIFY', 'NOTIFY', 'MARKETING', 'SYSTEM', 'SECURITY_ALERT'];
 
   if (status) {
     if (!validStatuses.includes(status as MailStatus)) {

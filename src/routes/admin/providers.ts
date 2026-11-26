@@ -106,7 +106,7 @@ router.post('/accounts', superAdminMiddleware(), async (c) => {
 
   if (body.categories) {
     const parts = body.categories.split(',').map(s => s.trim()).filter(Boolean);
-    const validCategories = ['VERIFY', 'NOTIFY', 'MARKETING', 'SYSTEM'];
+    const validCategories = ['VERIFY', 'NOTIFY', 'MARKETING', 'SYSTEM', 'SECURITY_ALERT'];
     for (const p of parts) {
       if (!validCategories.includes(p)) {
         return c.json({ success: false, error: `Invalid category: ${p}. Valid: ${validCategories.join(', ')}` }, 400);
@@ -158,7 +158,7 @@ router.put('/accounts/:id', superAdminMiddleware(), async (c) => {
 
   if (body.categories !== undefined) {
     const parts = body.categories.split(',').map(s => s.trim()).filter(Boolean);
-    const validCategories = ['VERIFY', 'NOTIFY', 'MARKETING', 'SYSTEM'];
+    const validCategories = ['VERIFY', 'NOTIFY', 'MARKETING', 'SYSTEM', 'SECURITY_ALERT'];
     for (const p of parts) {
       if (!validCategories.includes(p)) {
         return c.json({ success: false, error: `Invalid category: ${p}. Valid: ${validCategories.join(', ')}` }, 400);

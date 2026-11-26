@@ -156,7 +156,7 @@ Worker 的入口文件，负责：
 ### 7. 分类路由
 
 邮件发送时的路由决策链：
-1. 根据请求中的 `category`（VERIFY/NOTIFY/MARKETING/SYSTEM）匹配全局发件账号的 `accounts.categories`
+1. 根据请求中的 `category`（VERIFY/NOTIFY/MARKETING/SYSTEM/SECURITY_ALERT）匹配全局发件账号的 `accounts.categories`
 2. 有匹配账号 → 按当日 pending/sent/delivered 数量选择负载较低的账号
 3. 无匹配账号 → 回退到启用的全局 Provider，再按账号负载均衡
 4. `category_routes` 表已废弃，仅保留历史数据，不参与路由

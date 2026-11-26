@@ -1216,7 +1216,7 @@ th.sort-icon{cursor:pointer;user-select:none}th.sort-icon .arrow{opacity:.3;marg
                 return '<div class="list-item">' +
                   '<div class="list-item-info">' +
                     '<div class="list-item-title">' + esc(t.name) + '</div>' +
-                    '<div class="list-item-subtitle">分类: <span class="badge badge-info">' + esc((function() { var m = {VERIFY:'验证邮件',NOTIFY:'通知邮件',MARKETING:'营销邮件',SYSTEM:'系统邮件'}; return m[t.category]||t.category; })()) + '</span> · 版本: v' + t.version + ' · 变量: ' + vars.length + '个</div>' +
+                    '<div class="list-item-subtitle">分类: <span class="badge badge-info">' + esc((function() { var m = {VERIFY:'验证邮件',NOTIFY:'通知邮件',MARKETING:'营销邮件',SYSTEM:'系统邮件',SECURITY_ALERT:'安全警报'}; return m[t.category]||t.category; })()) + '</span> · 版本: v' + t.version + ' · 变量: ' + vars.length + '个</div>' +
                   '</div>' +
                   '<div class="list-item-actions">' +
                     '<button class="btn btn-sm btn-ghost" data-tcode="' + esc(t.template_code) + '" onclick="testSendTemplate(this.dataset.tcode)">测试发送</button>' +
@@ -1255,6 +1255,7 @@ th.sort-icon{cursor:pointer;user-select:none}th.sort-icon .arrow{opacity:.3;marg
             '<option value="NOTIFY">通知邮件</option>' +
             '<option value="MARKETING">营销邮件</option>' +
             '<option value="SYSTEM">系统邮件</option>' +
+            '<option value="SECURITY_ALERT">安全警报</option>' +
           '</select>' +
         '</div>' +
         '<div class="form-group">' +
@@ -1552,7 +1553,7 @@ th.sort-icon{cursor:pointer;user-select:none}th.sort-icon .arrow{opacity:.3;marg
     }
 
     function categoryLabel(category) {
-      var labels = { VERIFY:'验证邮件', NOTIFY:'通知邮件', MARKETING:'营销邮件', SYSTEM:'系统邮件' };
+      var labels = { VERIFY:'验证邮件', NOTIFY:'通知邮件', MARKETING:'营销邮件', SYSTEM:'系统邮件', SECURITY_ALERT:'安全警报' };
       return labels[category] || category || '-';
     }
 

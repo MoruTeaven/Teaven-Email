@@ -1077,6 +1077,7 @@ a.nav-item{text-decoration:none}
               <option value="NOTIFY"\${_adminLogFilters.category === 'NOTIFY' ? ' selected' : ''}>通知邮件</option>
               <option value="MARKETING"\${_adminLogFilters.category === 'MARKETING' ? ' selected' : ''}>营销邮件</option>
               <option value="SYSTEM"\${_adminLogFilters.category === 'SYSTEM' ? ' selected' : ''}>系统邮件</option>
+              <option value="SECURITY_ALERT"\${_adminLogFilters.category === 'SECURITY_ALERT' ? ' selected' : ''}>安全警报</option>
             </select>
           </div>
           <div class="toolbar-right">
@@ -1194,7 +1195,7 @@ a.nav-item{text-decoration:none}
     }
 
     function categoryLabel(category) {
-      var labels = { VERIFY:'验证邮件', NOTIFY:'通知邮件', MARKETING:'营销邮件', SYSTEM:'系统邮件' };
+      var labels = { VERIFY:'验证邮件', NOTIFY:'通知邮件', MARKETING:'营销邮件', SYSTEM:'系统邮件', SECURITY_ALERT:'安全警报' };
       return labels[category] || category || '-';
     }
 
@@ -2215,7 +2216,7 @@ a.nav-item{text-decoration:none}
                   '<div class="list-item-info">' +
                     '<div class="list-item-title">' + esc(a.name) + '</div>' +
                     '<div class="list-item-subtitle">' + esc(a.email) + ' · ' + esc(a.provider_name || '-') + ' · 今日: ' + (a.sent_today || 0) + '/' + (a.daily_limit || 1000) +
-                      ((a.categories || '') ? ' · <span style="color: var(--primary);">分类: ' + esc((function() { var m = {VERIFY:'验证邮件',NOTIFY:'通知邮件',MARKETING:'营销邮件',SYSTEM:'系统邮件'}; return a.categories.split(',').map(function(c){return m[c.trim()]||c;}).join(','); })()) + '</span>' : '') +
+                      ((a.categories || '') ? ' · <span style="color: var(--primary);">分类: ' + esc((function() { var m = {VERIFY:'验证邮件',NOTIFY:'通知邮件',MARKETING:'营销邮件',SYSTEM:'系统邮件',SECURITY_ALERT:'安全警报'}; return a.categories.split(',').map(function(c){return m[c.trim()]||c;}).join(','); })()) + '</span>' : '') +
                     '</div>' +
                   '</div>' +
                   '<div class="list-item-actions">' +
@@ -2277,6 +2278,9 @@ a.nav-item{text-decoration:none}
               '</label>' +
               '<label style="display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--bg-base); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; font-size: 0.85rem;">' +
                 '<input type="checkbox" value="SYSTEM" style="accent-color: var(--primary);"> 系统邮件' +
+              '</label>' +
+              '<label style="display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--bg-base); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; font-size: 0.85rem;">' +
+                '<input type="checkbox" value="SECURITY_ALERT" style="accent-color: var(--primary);"> 安全警报' +
               '</label>' +
             '</div>' +
             '<div class="form-hint">选择该账号可用于哪些分类邮件的发送，可多选。留空则不参与自动路由。</div>' +
@@ -2362,9 +2366,9 @@ a.nav-item{text-decoration:none}
             '<label class="form-label">适用分类</label>' +
             '<div id="ae-categories" style="display: flex; flex-wrap: wrap; gap: 8px;">' +
               (function() {
-                var catNames = {VERIFY:'验证邮件', NOTIFY:'通知邮件', MARKETING:'营销邮件', SYSTEM:'系统邮件'};
+                var catNames = {VERIFY:'验证邮件', NOTIFY:'通知邮件', MARKETING:'营销邮件', SYSTEM:'系统邮件', SECURITY_ALERT:'安全警报'};
                 var currentCats = (account.categories || '').split(',').map(function(s) { return s.trim(); }).filter(Boolean);
-                return ['VERIFY', 'NOTIFY', 'MARKETING', 'SYSTEM'].map(function(cat) {
+                return ['VERIFY', 'NOTIFY', 'MARKETING', 'SYSTEM', 'SECURITY_ALERT'].map(function(cat) {
                   return '<label style="display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--bg-base); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; font-size: 0.85rem;">' +
                     '<input type="checkbox" value="' + cat + '" style="accent-color: var(--primary);"' + (currentCats.indexOf(cat) >= 0 ? ' checked' : '') + '> ' + catNames[cat] +
                   '</label>';
